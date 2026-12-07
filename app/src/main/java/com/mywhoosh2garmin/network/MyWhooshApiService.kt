@@ -1,64 +1,62 @@
 package com.mywhoosh2garmin.network
 
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
 import com.google.gson.annotations.SerializedName
 import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.http.*
 
-// ── Request bodies ──────────────────────────────────────────────────────────
+// Fonti:
+//  - login: documentazione della community (github.com/mywhoosh-community/mywhoosh-api)
+//  - lista attività e download: implementazione di github.com/marcelorodrigo/mywhoosh-to-garmin
+// API non ufficiali: possono cambiare senza preavviso.
+
+const val MYWHOOSH_ACTIVITIES_URL = "https://service14.mywhoosh.com/v2/rider/profile/activities"
+const val MYWHOOSH_S3_RIDE_URL = "https://mywhooshprod.s3.eu-west-1.amazonaws.com/ride/"
+
+// ── Login ────────────────────────────────────────────────────────────────────
 
 data class MyWhooshLoginRequest(
-    @SerializedName("UserName") val username: String,
-    @SerializedName("Password") val password: String,
-    @SerializedName("DeviceType") val deviceType: Int = 2  // Android
+    @SerializedName("Username")      val username: String,
+    @SerializedName("Password")      val password: String,
+    @SerializedName("Platform")      val platform: String = "Android",
+    @SerializedName("Action")        val action: Int = 1001,
+    @SerializedName("CorrelationId") val correlationId: String,
+    @SerializedName("DeviceId")      val deviceId: String,
+    @SerializedName("Authorization") val authorization: String = ""
 )
-
-// ── Response bodies ──────────────────────────────────────────────────────────
 
 data class MyWhooshLoginResponse(
-    @SerializedName("WhooshId") val whooshId: String?,
-    @SerializedName("Token") val token: String?,
-    @SerializedName("ErrorMessage") val errorMessage: String?
+    @SerializedName("Success")      val success: Boolean?,
+    @SerializedName("Message")      val message: String?,
+    @SerializedName("WhooshId")     val whooshId: String?,
+    @SerializedName("AccessToken")  val accessToken: String?,
+    @SerializedName("RefreshToken") val refreshToken: String?
 )
 
-data class MyWhooshRideLog(
-    @SerializedName("Id") val id: String,
-    @SerializedName("RideName") val name: String?,
-    @SerializedName("StartTime") val startTime: Long,
-    @SerializedName("Duration") val durationSeconds: Int,
-    @SerializedName("Distance") val distanceMeters: Double,
-    @SerializedName("AvgPower") val avgPower: Int?,
-    @SerializedName("AvgHeartRate") val avgHeartRate: Int?,
-    @SerializedName("FitFileUrl") val fitFileUrl: String?
-)
-
-data class MyWhooshRideLogsResponse(
-    @SerializedName("RideLogs") val rideLogs: List<MyWhooshRideLog>?
-)
-
-// ── Retrofit interface ───────────────────────────────────────────────────────
-// ATTENZIONE: endpoint e nomi dei campi derivano da documentazione non ufficiale
-// della community e NON sono stati verificati con un account reale.
+// ── Retrofit ─────────────────────────────────────────────────────────────────
 
 interface MyWhooshApiService {
 
-    @POST("users/login")
+    @POST("http-service/api/login")
     suspend fun login(
         @Body request: MyWhooshLoginRequest
     ): Response<MyWhooshLoginResponse>
 
-    @GET("ridelogs")
-    suspend fun getRideLogs(
+    /** La forma della risposta non è documentata: viene letta in modo tollerante nel repository. */
+    @POST
+    suspend fun getActivities(
+        @Url url: String,
         @Header("Authorization") token: String,
-        @Query("whooshId") whooshId: String,
-        @Query("pageSize") pageSize: Int = 10,
-        @Query("pageIndex") pageIndex: Int = 0
-    ): Response<MyWhooshRideLogsResponse>
+        @Body body: JsonObject
+    ): Response<JsonElement>
 
+    /** Download FIT. Per gli URL S3 il token NON va inviato (S3 rifiuterebbe la richiesta). */
     @Streaming
     @GET
     suspend fun downloadFitFile(
         @Url url: String,
-        @Header("Authorization") token: String
+        @Header("Authorization") token: String?
     ): Response<ResponseBody>
 }

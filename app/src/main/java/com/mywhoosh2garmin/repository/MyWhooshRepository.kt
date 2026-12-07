@@ -1,10 +1,14 @@
 package com.mywhoosh2garmin.repository
 
 import android.content.Context
+import android.net.Uri
+import com.google.gson.JsonObject
 import com.mywhoosh2garmin.model.MyWhooshActivity
+import com.mywhoosh2garmin.network.MYWHOOSH_ACTIVITIES_URL
 import com.mywhoosh2garmin.network.MyWhooshLoginRequest
 import com.mywhoosh2garmin.network.RetrofitClient
 import java.io.File
+import java.util.UUID
 
 class MyWhooshRepository(private val context: Context) {
 
@@ -15,20 +19,27 @@ class MyWhooshRepository(private val context: Context) {
 
     suspend fun login(email: String, password: String): Result<Unit> {
         return try {
-            val response = api.login(MyWhooshLoginRequest(email, password))
-            if (response.isSuccessful) {
-                val body = response.body()
-                val token = body?.token
-                val whooshId = body?.whooshId
-                if (!token.isNullOrBlank() && !whooshId.isNullOrBlank()) {
-                    storage.myWhooshToken = "Bearer $token"
-                    storage.myWhooshWhooshId = whooshId
-                    Result.success(Unit)
-                } else {
-                    Result.failure(Exception(body?.errorMessage ?: "Login fallito"))
+            val response = api.login(
+                MyWhooshLoginRequest(
+                    username = email.trim(),
+                    password = password,
+                    correlationId = UUID.randomUUID().toString(),
+                    deviceId = storage.myWhooshDeviceId
+                )
+            )
+            val body = response.body()
+            when {
+                !response.isSuccessful -> {
+                    val err = response.errorBody()?.string()?.take(200).orEmpty()
+                    Result.failure(Exception("Login MyWhoosh: errore server ${response.code()} $err".trim()))
                 }
-            } else {
-                Result.failure(Exception("Errore server: ${response.code()}"))
+                body?.success == false || body?.accessToken.isNullOrBlank() ->
+                    Result.failure(Exception(body?.message?.takeIf { it.isNotBlank() } ?: "Email o password errate"))
+                else -> {
+                    storage.myWhooshToken = "Bearer ${body!!.accessToken}"
+                    storage.myWhooshWhooshId = body.whooshId
+                    Result.success(Unit)
+                }
             }
         } catch (e: Exception) {
             Result.failure(Exception("Errore di rete: ${e.message}"))
@@ -44,30 +55,33 @@ class MyWhooshRepository(private val context: Context) {
         val token = storage.myWhooshToken
             ?: return Result.failure(Exception("Non autenticato su MyWhoosh"))
         val whooshId = storage.myWhooshWhooshId
-            ?: return Result.failure(Exception("WhooshId mancante"))
 
+        // La forma del body non è documentata: si provano le varianti note, in ordine
+        val bodies = listOf(
+            JsonObject(),
+            JsonObject().apply { addProperty("limit", pageSize); addProperty("offset", 0) },
+            JsonObject().apply { addProperty("page", 1); addProperty("limit", pageSize) }
+        )
+        var lastError = "Lista attività MyWhoosh non disponibile"
         return try {
-            val response = api.getRideLogs(token, whooshId, pageSize)
-            if (response.isSuccessful) {
-                val activities = (response.body()?.rideLogs ?: emptyList())
-                    .map { log ->
-                        MyWhooshActivity(
-                            id = log.id,
-                            name = log.name ?: "Attività MyWhoosh",
-                            startTime = log.startTime,
-                            durationSeconds = log.durationSeconds,
-                            distanceMeters = log.distanceMeters,
-                            avgPowerWatts = log.avgPower,
-                            avgHeartRate = log.avgHeartRate,
-                            fitFileUrl = log.fitFileUrl
-                        )
-                    }
-                    // Non ci si fida dell'ordine del server: il Worker dipende da "più recente per prima"
-                    .sortedByDescending { it.startTime }
-                Result.success(activities)
-            } else {
-                Result.failure(Exception("Errore: ${response.code()}"))
+            for (body in bodies) {
+                val response = api.getActivities(MYWHOOSH_ACTIVITIES_URL, token, body)
+                if (response.code() == 401) {
+                    storage.clearMyWhoosh()
+                    return Result.failure(Exception("Sessione MyWhoosh scaduta: rifai il login MyWhoosh"))
+                }
+                if (!response.isSuccessful) {
+                    lastError = "Lista attività MyWhoosh: errore ${response.code()}"
+                    continue
+                }
+                val root = response.body()
+                if (MyWhooshActivityParser.extractList(root) == null) {
+                    lastError = "Lista attività MyWhoosh: risposta in formato inatteso"
+                    continue
+                }
+                return Result.success(MyWhooshActivityParser.parse(root, whooshId).take(pageSize))
             }
+            Result.failure(Exception(lastError))
         } catch (e: Exception) {
             Result.failure(Exception("Errore di rete: ${e.message}"))
         }
@@ -76,25 +90,29 @@ class MyWhooshRepository(private val context: Context) {
     // ── Download FIT ─────────────────────────────────────────────────────────
 
     suspend fun downloadFitFile(activity: MyWhooshActivity): Result<File> {
-        val token = storage.myWhooshToken
-            ?: return Result.failure(Exception("Non autenticato"))
         val url = activity.fitFileUrl
-            ?: return Result.failure(Exception("URL file FIT non disponibile"))
+            ?: return Result.failure(Exception("URL file FIT non disponibile per \"${activity.name}\""))
+        // Il token va solo ai server MyWhoosh, mai a S3 o altri host
+        val host = Uri.parse(url).host.orEmpty()
+        val token = if (host == "mywhoosh.com" || host.endsWith(".mywhoosh.com")) storage.myWhooshToken else null
 
         return try {
             val response = api.downloadFitFile(url, token)
-            if (response.isSuccessful) {
-                val body = response.body()
-                    ?: return Result.failure(Exception("File vuoto"))
-
-                val fitFile = File(context.cacheDir, "mywhoosh_${activity.id}.fit")
-                fitFile.outputStream().use { out ->
-                    body.byteStream().use { it.copyTo(out) }
-                }
-                Result.success(fitFile)
-            } else {
-                Result.failure(Exception("Download fallito: ${response.code()}"))
+            if (!response.isSuccessful) {
+                return Result.failure(Exception("Download FIT fallito: ${response.code()}"))
             }
+            val body = response.body() ?: return Result.failure(Exception("File FIT vuoto"))
+
+            val fitFile = File(context.cacheDir, "mywhoosh_${activity.id.replace(Regex("[^A-Za-z0-9._-]"), "_")}.fit")
+            fitFile.outputStream().use { out -> body.byteStream().use { it.copyTo(out) } }
+
+            // Anche i .dms di MyWhoosh sono FIT: si controlla la firma ".FIT" (byte 8-11)
+            val head = fitFile.inputStream().use { input -> ByteArray(12).also { input.read(it) } }
+            if (String(head, 8, 4, Charsets.US_ASCII) != ".FIT") {
+                fitFile.delete()
+                return Result.failure(Exception("Il file scaricato non è un FIT valido"))
+            }
+            Result.success(fitFile)
         } catch (e: Exception) {
             Result.failure(Exception("Errore download: ${e.message}"))
         }

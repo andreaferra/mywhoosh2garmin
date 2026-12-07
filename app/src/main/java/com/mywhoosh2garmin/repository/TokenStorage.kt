@@ -28,6 +28,12 @@ class TokenStorage(context: Context) {
         get() = prefs.getString(KEY_MW_WHOOSH_ID, null)
         set(value) = prefs.edit().putString(KEY_MW_WHOOSH_ID, value).apply()
 
+    /** ID dispositivo inviato al login MyWhoosh: generato una volta e poi sempre lo stesso. */
+    val myWhooshDeviceId: String
+        get() = prefs.getString(KEY_MW_DEVICE_ID, null) ?: java.util.UUID.randomUUID().toString().also {
+            prefs.edit().putString(KEY_MW_DEVICE_ID, it).apply()
+        }
+
     // ── Garmin ────────────────────────────────────────────────────────────────
 
     var garminAccessToken: String?
@@ -92,6 +98,7 @@ class TokenStorage(context: Context) {
     companion object {
         private const val KEY_MW_TOKEN         = "mw_token"
         private const val KEY_MW_WHOOSH_ID     = "mw_whoosh_id"
+        private const val KEY_MW_DEVICE_ID     = "mw_device_id"
         private const val KEY_GARMIN_ACCESS    = "garmin_access_token"
         private const val KEY_GARMIN_REFRESH   = "garmin_refresh_token"
         private const val KEY_GARMIN_EXPIRY    = "garmin_token_expiry"
