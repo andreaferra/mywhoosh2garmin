@@ -34,13 +34,12 @@ class TokenStorage(context: Context) {
             prefs.edit().putString(KEY_MW_DEVICE_ID, it).apply()
         }
 
-    // ── Garmin ──
+    // ── Garmin ──────────────────────────────────────────────────────────────
 
     /** displayName Garmin (serve ad alcuni endpoint delle statistiche), letto una volta e poi riusato. */
     var garminDisplayName: String?
         get() = prefs.getString(KEY_GARMIN_DISPLAY_NAME, null)
         set(value) = prefs.edit().putString(KEY_GARMIN_DISPLAY_NAME, value).apply()
-──────────────────────────────────────────────────────────────
 
     var garminAccessToken: String?
         get() = prefs.getString(KEY_GARMIN_ACCESS, null)
