@@ -60,6 +60,7 @@ fun AppNavigation(viewModel: MainViewModel) {
     val activitiesState     by viewModel.activitiesState.collectAsState()
     val syncState           by viewModel.syncState.collectAsState()
     val autoSyncEnabled     by viewModel.autoSyncEnabled.collectAsState()
+    val rangeProgress       by viewModel.rangeProgress.collectAsState()
 
     // Permesso notifiche (Android 13+). La sync funziona anche senza: le notifiche sono solo informative.
     val notificationPermLauncher = rememberLauncherForActivityResult(
@@ -115,7 +116,9 @@ fun AppNavigation(viewModel: MainViewModel) {
                         viewModel.setAutoSync(enable)
                     }
                 },
-                autoSyncEnabled      = autoSyncEnabled
+                autoSyncEnabled      = autoSyncEnabled,
+                rangeProgress        = rangeProgress,
+                onSyncRange          = { from, to -> viewModel.syncRange(from, to) }
             )
         }
 

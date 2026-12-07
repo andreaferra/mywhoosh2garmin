@@ -87,6 +87,46 @@ class MyWhooshRepository(private val context: Context) {
         }
     }
 
+    /**
+     * Tutte le attività dalla più recente fino a [fromEpochSec] (o fin dove MyWhoosh le restituisce).
+     * Paginazione con limit/offset; se il server ignora l'offset ci si ferma alla prima pagina.
+     */
+    suspend fun getActivitiesSince(
+        fromEpochSec: Long,
+        pageSize: Int = 100,
+        maxPages: Int = 10
+    ): Result<List<MyWhooshActivity>> {
+        val token = storage.myWhooshToken
+            ?: return Result.failure(Exception("Non autenticato su MyWhoosh"))
+        val whooshId = storage.myWhooshWhooshId
+        val all = LinkedHashMap<String, MyWhooshActivity>()
+
+        try {
+            for (page in 0 until maxPages) {
+                val body = JsonObject().apply {
+                    addProperty("limit", pageSize)
+                    addProperty("offset", page * pageSize)
+                }
+                val response = api.getActivities(MYWHOOSH_ACTIVITIES_URL, token, body)
+                if (response.code() == 401) {
+                    storage.clearMyWhoosh()
+                    return Result.failure(Exception("Sessione MyWhoosh scaduta: rifai il login MyWhoosh"))
+                }
+                if (!response.isSuccessful) break
+                val items = MyWhooshActivityParser.parse(response.body(), whooshId)
+                val fresh = items.filter { all.putIfAbsent(it.id, it) == null }
+                if (fresh.isEmpty()) break                          // pagina vuota o offset ignorato
+                if (items.minOf { it.startTime } < fromEpochSec) break // arrivati prima del periodo
+                if (items.size < pageSize) break                    // ultima pagina
+            }
+        } catch (e: Exception) {
+            if (all.isEmpty()) return Result.failure(Exception("Errore di rete: ${e.message}"))
+        }
+
+        if (all.isEmpty()) return getRecentActivities(pageSize) // ripiego sulle varianti note
+        return Result.success(all.values.sortedByDescending { it.startTime })
+    }
+
     // ── Download FIT ─────────────────────────────────────────────────────────
 
     suspend fun downloadFitFile(activity: MyWhooshActivity): Result<File> {

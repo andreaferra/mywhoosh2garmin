@@ -41,7 +41,9 @@ fun HomeScreen(
     onDismissSyncResult:  () -> Unit,
     onDismissGarminError: () -> Unit,
     onToggleAutoSync:     (Boolean) -> Unit,
-    autoSyncEnabled:      Boolean
+    autoSyncEnabled:      Boolean,
+    rangeProgress:        String?,
+    onSyncRange:          (fromEpochSec: Long, toEpochSec: Long) -> Unit
 ) {
     Scaffold(
         topBar = {
@@ -228,6 +230,46 @@ fun HomeScreen(
                 }
             }
 
+            // ── Sync di un periodo ──────────────────────────────────────────
+            item {
+                var showPicker by remember { mutableStateOf(false) }
+                val canSync = isMyWhooshConnected && isGarminConnected
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    )
+                ) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Text("Sincronizza un periodo", fontWeight = FontWeight.Medium)
+                        Text(
+                            "Carica su Garmin tutte le attività MyWhoosh tra due date. Quelle già presenti vengono saltate.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (rangeProgress != null) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(rangeProgress, style = MaterialTheme.typography.bodySmall, color = GarminColor)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick  = { showPicker = true },
+                            enabled  = canSync && syncState !is UiState.Loading,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Scegli il periodo…") }
+                    }
+                }
+                if (showPicker) {
+                    RangePickerDialog(
+                        onDismiss = { showPicker = false },
+                        onConfirm = { from, to ->
+                            showPicker = false
+                            onSyncRange(from, to)
+                        }
+                    )
+                }
+            }
+
             // ── Risultato sync ──────────────────────────────────────────────
             item {
                 AnimatedVisibility(syncState is UiState.Success<*> || syncState is UiState.Error) {
@@ -384,3 +426,50 @@ fun ActivityCard(
         }
     }
 }
+
+/** Selettore "da / a". Restituisce secondi epoch: inizio del primo giorno e fine dell'ultimo, ora locale. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RangePickerDialog(onDismiss: () -> Unit, onConfirm: (Long, Long) -> Unit) {
+    val state = rememberDateRangePickerState(
+        selectableDates = object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long): Boolean =
+                utcTimeMillis <= System.currentTimeMillis()
+        }
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val start = state.selectedStartDateMillis
+                    if (start != null) {
+                        val end = state.selectedEndDateMillis ?: start
+                        onConfirm(localDayStartSec(start), localDayStartSec(end) + 24 * 3600 - 1)
+                    }
+                },
+                enabled = state.selectedStartDateMillis != null
+            ) { Text("Sincronizza") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } }
+    ) {
+        DateRangePicker(
+            state = state,
+            modifier = Modifier.weight(1f),
+            title = {
+                Text(
+                    "Periodo da sincronizzare",
+                    modifier = Modifier.padding(start = 24.dp, end = 12.dp, top = 16.dp)
+                )
+            }
+        )
+    }
+}
+
+/** Il picker restituisce la mezzanotte UTC del giorno scelto: la si converte nello stesso giorno, ora locale. */
+private fun localDayStartSec(utcDateMillis: Long): Long =
+    java.time.Instant.ofEpochMilli(utcDateMillis)
+        .atZone(java.time.ZoneOffset.UTC)
+        .toLocalDate()
+        .atStartOfDay(java.time.ZoneId.systemDefault())
+        .toEpochSecond()

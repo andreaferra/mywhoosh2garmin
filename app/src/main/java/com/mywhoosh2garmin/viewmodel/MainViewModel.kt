@@ -162,6 +162,71 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // ── Sync di un periodo ────────────────────────────────────────────────────
+
+    /** Avanzamento della sync di un periodo ("3/12: nome attività"), null se non in corso. */
+    private val _rangeProgress = MutableStateFlow<String?>(null)
+    val rangeProgress: StateFlow<String?> = _rangeProgress.asStateFlow()
+
+    /**
+     * Carica su Garmin tutte le attività MyWhoosh con inizio tra [fromEpochSec] e [toEpochSec],
+     * dalla più vecchia. Quelle già presenti (409) vengono saltate. Non sposta il puntatore della sync automatica.
+     */
+    fun syncRange(fromEpochSec: Long, toEpochSec: Long) {
+        viewModelScope.launch {
+            _syncState.value = UiState.Loading
+            _rangeProgress.value = "Ricerca attività su MyWhoosh…"
+
+            val found = myWhooshRepo.getActivitiesSince(fromEpochSec)
+            val all = found.getOrNull()
+            if (all == null) {
+                _rangeProgress.value = null
+                _syncState.value = UiState.Error(found.exceptionOrNull()?.message ?: "Errore lista attività")
+                return@launch
+            }
+            val inRange = all.filter { it.startTime in fromEpochSec..toEpochSec }.sortedBy { it.startTime }
+            if (inRange.isEmpty()) {
+                _rangeProgress.value = null
+                val oldest = all.minOfOrNull { it.startTime }
+                _syncState.value = UiState.Error(
+                    if (oldest != null && oldest > toEpochSec)
+                        "Nessuna attività nel periodo: MyWhoosh ha restituito solo attività più recenti"
+                    else "Nessuna attività MyWhoosh nel periodo scelto"
+                )
+                return@launch
+            }
+
+            var ok = 0
+            var duplicates = 0
+            val errors = mutableListOf<String>()
+            for ((i, activity) in inRange.withIndex()) {
+                _rangeProgress.value = "${i + 1}/${inRange.size}: ${activity.name}"
+                when (val r = runSync(activity)) {
+                    is UiState.Success -> ok++
+                    is UiState.Error ->
+                        if (r.message == GarminRepository.DUPLICATE_MESSAGE) duplicates++
+                        else errors += "${activity.name}: ${r.message}"
+                    else -> {}
+                }
+                if (!garminRepo.isLoggedIn) { // sessione Garmin scaduta: inutile continuare
+                    _isGarminConnected.value = false
+                    errors += "Sessione Garmin scaduta: rifai il login e riprova"
+                    break
+                }
+            }
+            _rangeProgress.value = null
+
+            val summary = buildString {
+                append("$ok di ${inRange.size} attività caricate su Garmin")
+                if (duplicates > 0) append(", $duplicates già presenti")
+                if (errors.isNotEmpty()) append("\nErrori:\n" + errors.joinToString("\n"))
+            }
+            _syncState.value = if (errors.isEmpty())
+                UiState.Success(SyncResult(success = true, message = "✓ $summary"))
+            else UiState.Error(summary)
+        }
+    }
+
     /** Download → fix → upload. Restituisce direttamente lo stato finale. */
     private suspend fun runSync(activity: MyWhooshActivity): UiState<SyncResult> {
         val download = myWhooshRepo.downloadFitFile(activity)
