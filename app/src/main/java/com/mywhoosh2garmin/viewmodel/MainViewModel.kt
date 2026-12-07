@@ -9,6 +9,8 @@ import com.mywhoosh2garmin.model.UiState
 import com.mywhoosh2garmin.processor.FitFileProcessor
 import com.mywhoosh2garmin.repository.GarminRepository
 import com.mywhoosh2garmin.repository.GarminStatsRepository
+import com.mywhoosh2garmin.repository.StravaRepository
+import com.mywhoosh2garmin.analysis.TrainingLoad
 import com.mywhoosh2garmin.repository.GarminSummary
 import com.mywhoosh2garmin.repository.MyWhooshRepository
 import com.mywhoosh2garmin.repository.TokenStorage
@@ -42,6 +44,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshConnectionState() {
         _isMyWhooshConnected.value = myWhooshRepo.isLoggedIn
         _isGarminConnected.value   = garminRepo.isLoggedIn
+        _isStravaConnected.value   = stravaRepo.isLoggedIn
     }
 
     // ── UI state ──────────────────────────────────────────────────────────────
@@ -78,6 +81,74 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 onFailure = { UiState.Error(it.message ?: "Errore statistiche Garmin") }
             )
             _isGarminConnected.value = garminRepo.isLoggedIn
+        }
+    }
+
+    // ── Strava ────────────────────────────────────────────────────────────────
+
+    private val stravaRepo = StravaRepository(application)
+
+    private val _isStravaConnected = MutableStateFlow(stravaRepo.isLoggedIn)
+    val isStravaConnected: StateFlow<Boolean> = _isStravaConnected.asStateFlow()
+
+    private val _stravaAuthState = MutableStateFlow<UiState<Unit>>(UiState.Idle)
+    val stravaAuthState: StateFlow<UiState<Unit>> = _stravaAuthState.asStateFlow()
+
+    val stravaClientId: String? get() = stravaRepo.clientId
+
+    /** Salva le credenziali dell'app API Strava e restituisce l'URL da aprire nel browser. */
+    fun prepareStravaLogin(clientId: String, clientSecret: String): String {
+        _stravaAuthState.value = UiState.Idle
+        return stravaRepo.prepareLogin(clientId, clientSecret)
+    }
+
+    /** Ritorno dal browser: code (successo) o error. */
+    fun completeStravaLogin(code: String?, error: String?) {
+        if (code.isNullOrBlank()) {
+            _stravaAuthState.value = UiState.Error(
+                if (error == "access_denied") "Autorizzazione Strava annullata" else "Login Strava non riuscito${error?.let { ": $it" } ?: ""}"
+            )
+            return
+        }
+        viewModelScope.launch {
+            _stravaAuthState.value = UiState.Loading
+            val r = stravaRepo.exchangeCode(code)
+            _stravaAuthState.value = r.fold({ UiState.Success(Unit) }, { UiState.Error(it.message ?: "Login Strava non riuscito") })
+            _isStravaConnected.value = stravaRepo.isLoggedIn
+        }
+    }
+
+    fun logoutStrava() {
+        stravaRepo.logout()
+        _isStravaConnected.value = false
+        _trainingLoad.value = UiState.Idle
+    }
+
+    fun resetStravaAuthError() { _stravaAuthState.value = UiState.Idle }
+
+    // ── Carico allenamento (Strava + serie palestra Garmin) ───────────────────
+
+    private val _trainingLoad = MutableStateFlow<UiState<TrainingLoad.Report>>(UiState.Idle)
+    val trainingLoad: StateFlow<UiState<TrainingLoad.Report>> = _trainingLoad.asStateFlow()
+
+    fun loadTrainingLoad() {
+        if (_trainingLoad.value is UiState.Loading) return
+        viewModelScope.launch {
+            _trainingLoad.value = UiState.Loading
+            val today = java.time.LocalDate.now()
+            val since = today.with(java.time.DayOfWeek.MONDAY).minusWeeks(9).minusDays(28)
+            val acts = stravaRepo.activitiesSince(since)
+            val list = acts.getOrNull()
+            if (list == null) {
+                _trainingLoad.value = UiState.Error(acts.exceptionOrNull()?.message ?: "Errore Strava")
+                _isStravaConnected.value = stravaRepo.isLoggedIn
+                return@launch
+            }
+            val details = if (garminRepo.isLoggedIn) statsRepo.loadStrengthDetails(since) else emptyList()
+            val report = withContext(Dispatchers.Default) {
+                TrainingLoad.compute(list.mapNotNull { StravaRepository.toLoadActivity(it) }, details, today)
+            }
+            _trainingLoad.value = UiState.Success(report)
         }
     }
 

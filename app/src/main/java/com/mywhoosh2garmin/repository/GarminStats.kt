@@ -154,6 +154,30 @@ internal object GarminStatsParser {
         }
     }
 
+    /**
+     * Serie di una seduta di forza (activity-service/activity/{id}/exerciseSets).
+     * Peso: Garmin lo restituisce in grammi (es. 60000.0 = 60 kg); valori < 1000 trattati come kg.
+     */
+    fun strengthDetail(start: java.time.LocalDateTime, root: JsonElement?): com.mywhoosh2garmin.analysis.TrainingLoad.StrengthDetail? {
+        val sets = path(root, "exerciseSets")?.takeIf { it.isJsonArray }?.asJsonArray ?: return null
+        var active = 0
+        var legSets = 0
+        var tonnage = 0.0
+        for (el in sets) {
+            if (!el.isJsonObject) continue
+            val type = str(el, "setType")
+            if (type != null && type != "ACTIVE") continue
+            active++
+            val ex = path(el, "exercises")?.takeIf { it.isJsonArray }?.asJsonArray?.firstOrNull()
+            if (com.mywhoosh2garmin.analysis.TrainingLoad.isLegExercise(str(ex, "category"), str(ex, "name"))) legSets++
+            val reps = num(el, "repetitionCount") ?: 0.0
+            val w = num(el, "weight")?.takeIf { it > 0 } ?: 0.0
+            tonnage += (if (w >= 1000) w / 1000 else w) * reps
+        }
+        if (active == 0) return null
+        return com.mywhoosh2garmin.analysis.TrainingLoad.StrengthDetail(start, tonnage, legSets.toDouble() / active, active)
+    }
+
     // ── Helper ───────────────────────────────────────────────────────────────
 
     private fun first(e: JsonElement?): JsonElement? =
@@ -238,6 +262,29 @@ class GarminStatsRepository(context: Context) {
         } catch (e: Exception) {
             Result.failure(Exception("Errore di rete: ${e.message ?: e.javaClass.simpleName}"))
         }
+    }
+
+    /** Serie e kg delle sedute di forza da [since] in poi (per il carico misto). Vuota se Garmin non risponde. */
+    suspend fun loadStrengthDetails(since: LocalDate): List<com.mywhoosh2garmin.analysis.TrainingLoad.StrengthDetail> {
+        if (auth.refreshTokenIfNeeded().isFailure) return emptyList()
+        val token = storage.garminAccessToken ?: return emptyList()
+        val list = get(
+            token, "activitylist-service/activities/search/activities",
+            mapOf("start" to "0", "limit" to "100", "startDate" to since.toString())
+        )?.takeIf { it.isJsonArray }?.asJsonArray ?: return emptyList()
+
+        val fmt = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+        val out = mutableListOf<com.mywhoosh2garmin.analysis.TrainingLoad.StrengthDetail>()
+        for (a in list) {
+            val type = GarminStatsParser.str(a, "activityType", "typeKey") ?: continue
+            if (!type.contains("strength")) continue
+            val id = GarminStatsParser.num(a, "activityId")?.toLong() ?: continue
+            val start = GarminStatsParser.str(a, "startTimeLocal")
+                ?.let { runCatching { java.time.LocalDateTime.parse(it, fmt) }.getOrNull() } ?: continue
+            if (start.toLocalDate().isBefore(since)) continue
+            GarminStatsParser.strengthDetail(start, get(token, "activity-service/activity/$id/exerciseSets"))?.let { out += it }
+        }
+        return out
     }
 
     private suspend fun displayName(token: String): String? {

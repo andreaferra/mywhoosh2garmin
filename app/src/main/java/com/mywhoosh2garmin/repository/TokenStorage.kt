@@ -34,6 +34,33 @@ class TokenStorage(context: Context) {
             prefs.edit().putString(KEY_MW_DEVICE_ID, it).apply()
         }
 
+    // ── Strava (app API dell'utente + token OAuth) ─────────────────────────────
+
+    var stravaClientId: String?
+        get() = prefs.getString(KEY_STRAVA_CLIENT_ID, null)
+        set(value) = prefs.edit().putString(KEY_STRAVA_CLIENT_ID, value).apply()
+
+    var stravaClientSecret: String?
+        get() = prefs.getString(KEY_STRAVA_CLIENT_SECRET, null)
+        set(value) = prefs.edit().putString(KEY_STRAVA_CLIENT_SECRET, value).apply()
+
+    var stravaAccessToken: String?
+        get() = prefs.getString(KEY_STRAVA_ACCESS, null)
+        set(value) = prefs.edit().putString(KEY_STRAVA_ACCESS, value).apply()
+
+    var stravaRefreshToken: String?
+        get() = prefs.getString(KEY_STRAVA_REFRESH, null)
+        set(value) = prefs.edit().putString(KEY_STRAVA_REFRESH, value).apply()
+
+    /** Scadenza dell'access token, secondi epoch. */
+    var stravaExpiresAt: Long
+        get() = prefs.getLong(KEY_STRAVA_EXPIRES, 0L)
+        set(value) = prefs.edit().putLong(KEY_STRAVA_EXPIRES, value).apply()
+
+    fun clearStravaTokens() {
+        prefs.edit().remove(KEY_STRAVA_ACCESS).remove(KEY_STRAVA_REFRESH).remove(KEY_STRAVA_EXPIRES).apply()
+    }
+
     // ── Garmin ──────────────────────────────────────────────────────────────
 
     /** displayName Garmin (serve ad alcuni endpoint delle statistiche), letto una volta e poi riusato. */
@@ -106,6 +133,11 @@ class TokenStorage(context: Context) {
         private const val KEY_MW_WHOOSH_ID     = "mw_whoosh_id"
         private const val KEY_MW_DEVICE_ID     = "mw_device_id"
         private const val KEY_GARMIN_DISPLAY_NAME = "garmin_display_name"
+        private const val KEY_STRAVA_CLIENT_ID     = "strava_client_id"
+        private const val KEY_STRAVA_CLIENT_SECRET = "strava_client_secret"
+        private const val KEY_STRAVA_ACCESS        = "strava_access"
+        private const val KEY_STRAVA_REFRESH       = "strava_refresh"
+        private const val KEY_STRAVA_EXPIRES       = "strava_expires_at"
         private const val KEY_GARMIN_ACCESS    = "garmin_access_token"
         private const val KEY_GARMIN_REFRESH   = "garmin_refresh_token"
         private const val KEY_GARMIN_EXPIRY    = "garmin_token_expiry"

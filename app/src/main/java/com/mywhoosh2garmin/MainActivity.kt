@@ -3,6 +3,7 @@ package com.mywhoosh2garmin
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -25,6 +26,8 @@ import com.mywhoosh2garmin.model.UiState
 import com.mywhoosh2garmin.ui.GarminWebViewLoginActivity
 import com.mywhoosh2garmin.ui.GarminStatsScreen
 import com.mywhoosh2garmin.ui.HomeScreen
+import com.mywhoosh2garmin.ui.StravaAuthCallbackActivity
+import com.mywhoosh2garmin.ui.TrainingLoadScreen
 import com.mywhoosh2garmin.ui.LoginScreen
 import com.mywhoosh2garmin.ui.MyWhooshColor
 import com.mywhoosh2garmin.viewmodel.MainViewModel
@@ -40,6 +43,22 @@ class MainActivity : ComponentActivity() {
                 AppNavigation(viewModel)
             }
         }
+        handleStravaCallback(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleStravaCallback(intent)
+    }
+
+    /** Ritorno dal login Strava (vedi StravaAuthCallbackActivity). */
+    private fun handleStravaCallback(intent: Intent?) {
+        if (intent?.getBooleanExtra(StravaAuthCallbackActivity.EXTRA_STRAVA_CALLBACK, false) != true) return
+        viewModel.completeStravaLogin(
+            intent.getStringExtra(StravaAuthCallbackActivity.EXTRA_STRAVA_CODE),
+            intent.getStringExtra(StravaAuthCallbackActivity.EXTRA_STRAVA_ERROR)
+        )
+        intent.removeExtra(StravaAuthCallbackActivity.EXTRA_STRAVA_CALLBACK)
     }
 
     override fun onResume() {
@@ -62,6 +81,8 @@ fun AppNavigation(viewModel: MainViewModel) {
     val syncState           by viewModel.syncState.collectAsState()
     val autoSyncEnabled     by viewModel.autoSyncEnabled.collectAsState()
     val rangeProgress       by viewModel.rangeProgress.collectAsState()
+    val isStravaConnected   by viewModel.isStravaConnected.collectAsState()
+    val stravaAuthState     by viewModel.stravaAuthState.collectAsState()
 
     // Permesso notifiche (Android 13+). La sync funziona anche senza: le notifiche sono solo informative.
     val notificationPermLauncher = rememberLauncherForActivityResult(
@@ -120,7 +141,28 @@ fun AppNavigation(viewModel: MainViewModel) {
                 autoSyncEnabled      = autoSyncEnabled,
                 rangeProgress        = rangeProgress,
                 onSyncRange          = { from, to -> viewModel.syncRange(from, to) },
-                onOpenGarminStats    = { navController.navigate("garmin_stats") }
+                onOpenGarminStats    = { navController.navigate("garmin_stats") },
+                isStravaConnected    = isStravaConnected,
+                stravaAuthState      = stravaAuthState,
+                stravaClientId       = viewModel.stravaClientId,
+                onConnectStrava      = { id, secret ->
+                    val url = viewModel.prepareStravaLogin(id, secret)
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                },
+                onDisconnectStrava   = { viewModel.logoutStrava() },
+                onDismissStravaError = { viewModel.resetStravaAuthError() },
+                onOpenTrainingLoad   = { navController.navigate("training_load") }
+            )
+        }
+
+        composable("training_load") {
+            val load by viewModel.trainingLoad.collectAsState()
+            LaunchedEffect(Unit) { viewModel.loadTrainingLoad() }
+            TrainingLoadScreen(
+                state             = load,
+                garminConnected   = isGarminConnected,
+                onRefresh         = { viewModel.loadTrainingLoad() },
+                onBack            = { navController.popBackStack() }
             )
         }
 

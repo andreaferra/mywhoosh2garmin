@@ -13,6 +13,7 @@
 
         <activity
             android:name=".MainActivity"
+            android:launchMode="singleTop"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -27,6 +28,20 @@
             android:hardwareAccelerated="true"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:label="Accedi a Garmin Connect" />
+
+        <!-- Ritorno dal login Strava (OAuth): mywhoosh2garmin://localhost/strava -->
+        <activity
+            android:name=".ui.StravaAuthCallbackActivity"
+            android:exported="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="mywhoosh2garmin" android:host="localhost" android:path="/strava" />
+            </intent-filter>
+        </activity>
 
     </application>
 

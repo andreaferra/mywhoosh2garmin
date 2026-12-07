@@ -23,6 +23,7 @@ import java.util.*
 
 val MyWhooshColor = Color(0xFF00B4D8)
 val GarminColor   = Color(0xFF006D77)
+val StravaColor   = Color(0xFFFC4C02)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -45,8 +46,26 @@ fun HomeScreen(
     autoSyncEnabled:      Boolean,
     rangeProgress:        String?,
     onSyncRange:          (fromEpochSec: Long, toEpochSec: Long) -> Unit,
-    onOpenGarminStats:    () -> Unit
+    onOpenGarminStats:    () -> Unit,
+    isStravaConnected:    Boolean,
+    stravaAuthState:      UiState<Unit>,
+    stravaClientId:       String?,
+    onConnectStrava:      (clientId: String, clientSecret: String) -> Unit,
+    onDisconnectStrava:   () -> Unit,
+    onDismissStravaError: () -> Unit,
+    onOpenTrainingLoad:   () -> Unit
 ) {
+    var showStravaSetup by remember { mutableStateOf(false) }
+    if (showStravaSetup) {
+        StravaSetupDialog(
+            initialClientId = stravaClientId.orEmpty(),
+            onDismiss = { showStravaSetup = false },
+            onConfirm = { id, secret ->
+                showStravaSetup = false
+                onConnectStrava(id, secret)
+            }
+        )
+    }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -75,12 +94,17 @@ fun HomeScreen(
 
             // ── Connessioni ─────────────────────────────────────────────────
             item {
-                Text("Connessioni", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("Sincronizzazione attività", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    "Da dove si prendono le attività e dove vengono caricate",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             item {
                 ConnectionCard(
-                    name         = "MyWhoosh",
+                    name         = "MyWhoosh  ·  sorgente",
                     color        = MyWhooshColor,
                     isConnected  = isMyWhooshConnected,
                     onConnect    = onConnectMyWhoosh,
@@ -113,7 +137,7 @@ fun HomeScreen(
 
                     is UiState.Error -> {
                         ConnectionCard(
-                            name         = "Garmin Connect",
+                            name         = "Garmin Connect  ·  destinazione",
                             color        = GarminColor,
                             isConnected  = false,
                             onConnect    = onConnectGarmin,
@@ -142,7 +166,7 @@ fun HomeScreen(
                     }
 
                     else -> ConnectionCard(
-                        name         = "Garmin Connect",
+                        name         = "Garmin Connect  ·  destinazione",
                         color        = GarminColor,
                         isConnected  = isGarminConnected,
                         onConnect    = onConnectGarmin,
@@ -239,17 +263,6 @@ fun HomeScreen(
                 }
             }
 
-            // ── Statistiche Garmin ─────────────────────────────────────────
-            if (isGarminConnected) {
-                item {
-                    OutlinedButton(onClick = onOpenGarminStats, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Default.Insights, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Statistiche salute e sport Garmin")
-                    }
-                }
-            }
-
             // ── Sync di un periodo ──────────────────────────────────────────
             item {
                 var showPicker by remember { mutableStateOf(false) }
@@ -317,6 +330,88 @@ fun HomeScreen(
                                 style = MaterialTheme.typography.bodyMedium)
                             TextButton(onClick = onDismissSyncResult) { Text("OK") }
                         }
+                    }
+                }
+            }
+
+            // ── Dati per le analisi ────────────────────────────────────────
+            item {
+                Spacer(Modifier.height(4.dp))
+                Text("Dati per le analisi", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    "Da dove si scaricano i dati di salute e allenamento (sola lettura)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            item {
+                when (stravaAuthState) {
+                    is UiState.Loading -> Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = StravaColor.copy(alpha = 0.12f))
+                    ) {
+                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = StravaColor)
+                            Spacer(Modifier.width(12.dp))
+                            Text("Connessione a Strava in corso...")
+                        }
+                    }
+                    else -> ConnectionCard(
+                        name         = "Strava  ·  bici e palestra",
+                        color        = StravaColor,
+                        isConnected  = isStravaConnected,
+                        onConnect    = { showStravaSetup = true },
+                        onDisconnect = onDisconnectStrava
+                    )
+                }
+                if (stravaAuthState is UiState.Error) {
+                    Spacer(Modifier.height(4.dp))
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                stravaAuthState.message,
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            TextButton(onClick = onDismissStravaError) { Text("OK") }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Text(
+                    "Garmin Connect: ${if (isGarminConnected) "collegato (salute, sonno, serie della palestra)" else "collega Garmin qui sopra per salute e serie della palestra"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+            }
+
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onOpenGarminStats,
+                        enabled = isGarminConnected,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Insights, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Salute")
+                    }
+                    OutlinedButton(
+                        onClick = onOpenTrainingLoad,
+                        enabled = isStravaConnected,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Insights, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Carico")
                     }
                 }
             }
@@ -493,3 +588,42 @@ private fun localDayStartSec(utcDateMillis: Long): Long =
         .toLocalDate()
         .atStartOfDay(java.time.ZoneId.systemDefault())
         .toEpochSecond()
+
+/** Client ID e Client Secret dell'app API Strava dell'utente (strava.com/settings/api). */
+@Composable
+private fun StravaSetupDialog(initialClientId: String, onDismiss: () -> Unit, onConfirm: (String, String) -> Unit) {
+    var clientId by remember { mutableStateOf(initialClientId) }
+    var secret by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Collega Strava") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Serve una tua app API Strava: su strava.com/settings/api creane una con " +
+                        "\"Authorization Callback Domain\" = localhost, poi copia qui Client ID e Client Secret.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedTextField(
+                    value = clientId,
+                    onValueChange = { clientId = it.filter { c -> c.isDigit() } },
+                    label = { Text("Client ID") },
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = secret,
+                    onValueChange = { secret = it.trim() },
+                    label = { Text(if (initialClientId.isBlank()) "Client Secret" else "Client Secret (vuoto = invariato)") },
+                    singleLine = true
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(clientId, secret) },
+                enabled = clientId.isNotBlank() && (secret.isNotBlank() || initialClientId.isNotBlank())
+            ) { Text("Continua su Strava") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } }
+    )
+}
