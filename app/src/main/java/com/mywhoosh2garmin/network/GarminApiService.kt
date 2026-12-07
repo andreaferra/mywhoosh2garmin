@@ -75,6 +75,16 @@ interface GarminDiAuthService {
 
 // ── Upload service (connectapi.garmin.com) ───────────────────────────────────
 
+/** Letture JSON da connectapi.garmin.com (statistiche). Percorsi relativi al base URL. */
+interface GarminDataService {
+    @GET
+    suspend fun getJson(
+        @Url path: String,
+        @Header("Authorization") bearerToken: String,
+        @QueryMap params: Map<String, String> = emptyMap()
+    ): Response<com.google.gson.JsonElement>
+}
+
 interface GarminUploadService {
 
     @Multipart

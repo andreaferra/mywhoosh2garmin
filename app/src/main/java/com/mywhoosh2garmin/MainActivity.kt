@@ -23,6 +23,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.mywhoosh2garmin.model.UiState
 import com.mywhoosh2garmin.ui.GarminWebViewLoginActivity
+import com.mywhoosh2garmin.ui.GarminStatsScreen
 import com.mywhoosh2garmin.ui.HomeScreen
 import com.mywhoosh2garmin.ui.LoginScreen
 import com.mywhoosh2garmin.ui.MyWhooshColor
@@ -118,7 +119,18 @@ fun AppNavigation(viewModel: MainViewModel) {
                 },
                 autoSyncEnabled      = autoSyncEnabled,
                 rangeProgress        = rangeProgress,
-                onSyncRange          = { from, to -> viewModel.syncRange(from, to) }
+                onSyncRange          = { from, to -> viewModel.syncRange(from, to) },
+                onOpenGarminStats    = { navController.navigate("garmin_stats") }
+            )
+        }
+
+        composable("garmin_stats") {
+            val stats by viewModel.garminStats.collectAsState()
+            LaunchedEffect(Unit) { viewModel.loadGarminStats() }
+            GarminStatsScreen(
+                state     = stats,
+                onRefresh = { viewModel.loadGarminStats() },
+                onBack    = { navController.popBackStack() }
             )
         }
 

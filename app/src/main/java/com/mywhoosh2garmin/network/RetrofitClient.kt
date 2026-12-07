@@ -70,6 +70,15 @@ object RetrofitClient {
 
     // ── Garmin Upload ─────────────────────────────────────────────────────────
 
+    val garminDataApi: GarminDataService by lazy {
+        Retrofit.Builder()
+            .baseUrl(GARMIN_CONNECT_URL)
+            .client(buildOkHttp(garmin = true))
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(GarminDataService::class.java)
+    }
+
     val garminUploadApi: GarminUploadService by lazy {
         Retrofit.Builder()
             .baseUrl(GARMIN_CONNECT_URL)

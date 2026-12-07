@@ -8,6 +8,8 @@ import com.mywhoosh2garmin.model.SyncResult
 import com.mywhoosh2garmin.model.UiState
 import com.mywhoosh2garmin.processor.FitFileProcessor
 import com.mywhoosh2garmin.repository.GarminRepository
+import com.mywhoosh2garmin.repository.GarminStatsRepository
+import com.mywhoosh2garmin.repository.GarminSummary
 import com.mywhoosh2garmin.repository.MyWhooshRepository
 import com.mywhoosh2garmin.repository.TokenStorage
 import com.mywhoosh2garmin.worker.SyncWorker
@@ -56,6 +58,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _autoSyncEnabled = MutableStateFlow(storage.autoSyncEnabled)
     val autoSyncEnabled: StateFlow<Boolean> = _autoSyncEnabled.asStateFlow()
+
+    // ── Statistiche Garmin ────────────────────────────────────────────────────
+
+    private val statsRepo = GarminStatsRepository(application)
+
+    private val _garminStats = MutableStateFlow<UiState<GarminSummary>>(UiState.Idle)
+    val garminStats: StateFlow<UiState<GarminSummary>> = _garminStats.asStateFlow()
+
+    fun loadGarminStats() {
+        if (_garminStats.value is UiState.Loading) return
+        viewModelScope.launch {
+            _garminStats.value = UiState.Loading
+            val result = statsRepo.loadSummary()
+            _garminStats.value = result.fold(
+                onSuccess = { UiState.Success(it) },
+                onFailure = { UiState.Error(it.message ?: "Errore statistiche Garmin") }
+            )
+            _isGarminConnected.value = garminRepo.isLoggedIn
+        }
+    }
 
     // ── MyWhoosh auth ─────────────────────────────────────────────────────────
 

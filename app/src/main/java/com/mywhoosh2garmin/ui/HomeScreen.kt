@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.*
 import androidx.compose.material3.SwitchDefaults
@@ -43,12 +44,20 @@ fun HomeScreen(
     onToggleAutoSync:     (Boolean) -> Unit,
     autoSyncEnabled:      Boolean,
     rangeProgress:        String?,
-    onSyncRange:          (fromEpochSec: Long, toEpochSec: Long) -> Unit
+    onSyncRange:          (fromEpochSec: Long, toEpochSec: Long) -> Unit,
+    onOpenGarminStats:    () -> Unit
 ) {
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("MyWhoosh → Garmin") },
+                actions = {
+                    if (isGarminConnected) {
+                        IconButton(onClick = onOpenGarminStats) {
+                            Icon(Icons.Default.Insights, contentDescription = "Statistiche Garmin")
+                        }
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer
                 )
@@ -226,6 +235,17 @@ fun HomeScreen(
                                 checkedTrackColor  = GarminColor.copy(alpha = 0.4f)
                             )
                         )
+                    }
+                }
+            }
+
+            // ── Statistiche Garmin ─────────────────────────────────────────
+            if (isGarminConnected) {
+                item {
+                    OutlinedButton(onClick = onOpenGarminStats, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.Insights, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Statistiche salute e sport Garmin")
                     }
                 }
             }

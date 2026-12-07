@@ -34,7 +34,13 @@ class TokenStorage(context: Context) {
             prefs.edit().putString(KEY_MW_DEVICE_ID, it).apply()
         }
 
-    // ── Garmin ────────────────────────────────────────────────────────────────
+    // ── Garmin ──
+
+    /** displayName Garmin (serve ad alcuni endpoint delle statistiche), letto una volta e poi riusato. */
+    var garminDisplayName: String?
+        get() = prefs.getString(KEY_GARMIN_DISPLAY_NAME, null)
+        set(value) = prefs.edit().putString(KEY_GARMIN_DISPLAY_NAME, value).apply()
+──────────────────────────────────────────────────────────────
 
     var garminAccessToken: String?
         get() = prefs.getString(KEY_GARMIN_ACCESS, null)
@@ -92,6 +98,7 @@ class TokenStorage(context: Context) {
             .remove(KEY_GARMIN_REFRESH)
             .remove(KEY_GARMIN_EXPIRY)
             .remove(KEY_GARMIN_CLIENT_ID)
+            .remove(KEY_GARMIN_DISPLAY_NAME)
             .apply()
     }
 
@@ -99,6 +106,7 @@ class TokenStorage(context: Context) {
         private const val KEY_MW_TOKEN         = "mw_token"
         private const val KEY_MW_WHOOSH_ID     = "mw_whoosh_id"
         private const val KEY_MW_DEVICE_ID     = "mw_device_id"
+        private const val KEY_GARMIN_DISPLAY_NAME = "garmin_display_name"
         private const val KEY_GARMIN_ACCESS    = "garmin_access_token"
         private const val KEY_GARMIN_REFRESH   = "garmin_refresh_token"
         private const val KEY_GARMIN_EXPIRY    = "garmin_token_expiry"
