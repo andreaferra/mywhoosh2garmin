@@ -5,6 +5,7 @@ import android.net.Uri
 import com.google.gson.JsonObject
 import com.mywhoosh2garmin.model.MyWhooshActivity
 import com.mywhoosh2garmin.network.MYWHOOSH_ACTIVITIES_URL
+import com.mywhoosh2garmin.network.MYWHOOSH_DOWNLOAD_URL
 import com.mywhoosh2garmin.network.MyWhooshLoginRequest
 import com.mywhoosh2garmin.network.RetrofitClient
 import java.io.File
@@ -51,87 +52,68 @@ class MyWhooshRepository(private val context: Context) {
     // ── Attività ─────────────────────────────────────────────────────────────
 
     /** Restituisce le attività ordinate dalla più recente alla meno recente. */
-    suspend fun getRecentActivities(pageSize: Int = 10): Result<List<MyWhooshActivity>> {
-        val token = storage.myWhooshToken
-            ?: return Result.failure(Exception("Non autenticato su MyWhoosh"))
-        val whooshId = storage.myWhooshWhooshId
+    suspend fun getRecentActivities(pageSize: Int = 10): Result<List<MyWhooshActivity>> =
+        fetchActivities(fromEpochSec = null, maxPages = 1).map { it.take(pageSize) }
 
-        // La forma del body non è documentata: si provano le varianti note, in ordine
-        val bodies = listOf(
-            JsonObject(),
-            JsonObject().apply { addProperty("limit", pageSize); addProperty("offset", 0) },
-            JsonObject().apply { addProperty("page", 1); addProperty("limit", pageSize) }
-        )
-        var lastError = "Lista attività MyWhoosh non disponibile"
-        return try {
-            for (body in bodies) {
-                val response = api.getActivities(MYWHOOSH_ACTIVITIES_URL, token, body)
-                if (response.code() == 401) {
-                    storage.clearMyWhoosh()
-                    return Result.failure(Exception("Sessione MyWhoosh scaduta: rifai il login MyWhoosh"))
-                }
-                if (!response.isSuccessful) {
-                    lastError = "Lista attività MyWhoosh: errore ${response.code()}"
-                    continue
-                }
-                val root = response.body()
-                if (MyWhooshActivityParser.extractList(root) == null) {
-                    lastError = "Lista attività MyWhoosh: risposta in formato inatteso"
-                    continue
-                }
-                return Result.success(MyWhooshActivityParser.parse(root, whooshId).take(pageSize))
-            }
-            Result.failure(Exception(lastError))
-        } catch (e: Exception) {
-            Result.failure(Exception("Errore di rete: ${e.message}"))
-        }
-    }
+    /** Tutte le attività dalla più recente fino a [fromEpochSec] (pagine successive finché servono). */
+    suspend fun getActivitiesSince(fromEpochSec: Long, maxPages: Int = 20): Result<List<MyWhooshActivity>> =
+        fetchActivities(fromEpochSec, maxPages)
 
-    /**
-     * Tutte le attività dalla più recente fino a [fromEpochSec] (o fin dove MyWhoosh le restituisce).
-     * Paginazione con limit/offset; se il server ignora l'offset ci si ferma alla prima pagina.
-     */
-    suspend fun getActivitiesSince(
-        fromEpochSec: Long,
-        pageSize: Int = 100,
-        maxPages: Int = 10
-    ): Result<List<MyWhooshActivity>> {
+    private suspend fun fetchActivities(fromEpochSec: Long?, maxPages: Int): Result<List<MyWhooshActivity>> {
         val token = storage.myWhooshToken
             ?: return Result.failure(Exception("Non autenticato su MyWhoosh"))
         val whooshId = storage.myWhooshWhooshId
         val all = LinkedHashMap<String, MyWhooshActivity>()
 
         try {
-            for (page in 0 until maxPages) {
+            for (page in 1..maxPages) {
                 val body = JsonObject().apply {
-                    addProperty("limit", pageSize)
-                    addProperty("offset", page * pageSize)
+                    addProperty("page", page)
+                    addProperty("sortDate", "DESC")
                 }
-                val response = api.getActivities(MYWHOOSH_ACTIVITIES_URL, token, body)
+                val response = api.getActivities(MYWHOOSH_ACTIVITIES_URL, token, whooshId, body)
                 if (response.code() == 401) {
                     storage.clearMyWhoosh()
                     return Result.failure(Exception("Sessione MyWhoosh scaduta: rifai il login MyWhoosh"))
                 }
-                if (!response.isSuccessful) break
-                val items = MyWhooshActivityParser.parse(response.body(), whooshId)
+                if (!response.isSuccessful) {
+                    if (all.isNotEmpty()) break // pagine successive non disponibili: si tiene quanto letto
+                    val err = response.errorBody()?.string()?.let { serverMessage(it) }.orEmpty()
+                    return Result.failure(Exception("Lista attività MyWhoosh: errore ${response.code()} $err".trim()))
+                }
+                val root = response.body()
+                if (MyWhooshActivityParser.extractList(root) == null) {
+                    if (all.isNotEmpty()) break
+                    val msg = (root as? JsonObject)?.get("message")?.takeIf { it.isJsonPrimitive }?.asString
+                    return Result.failure(Exception("Lista attività MyWhoosh: ${msg ?: "risposta in formato inatteso"}"))
+                }
+                val items = MyWhooshActivityParser.parse(root, whooshId)
                 val fresh = items.filter { all.putIfAbsent(it.id, it) == null }
-                if (fresh.isEmpty()) break                          // pagina vuota o offset ignorato
-                if (items.minOf { it.startTime } < fromEpochSec) break // arrivati prima del periodo
-                if (items.size < pageSize) break                    // ultima pagina
+                if (fresh.isEmpty()) break                                              // fine lista
+                if (fromEpochSec == null) break                                         // basta la prima pagina
+                if (items.minOf { it.startTime } in 1 until fromEpochSec) break          // arrivati prima del periodo
             }
         } catch (e: Exception) {
             if (all.isEmpty()) return Result.failure(Exception("Errore di rete: ${e.message}"))
         }
-
-        if (all.isEmpty()) return getRecentActivities(pageSize) // ripiego sulle varianti note
         return Result.success(all.values.sortedByDescending { it.startTime })
+    }
+
+    /** Estrae "message" da una risposta d'errore JSON di MyWhoosh, se c'è. */
+    private fun serverMessage(body: String): String = try {
+        (com.google.gson.JsonParser.parseString(body) as? JsonObject)?.get("message")?.asString ?: body.take(150)
+    } catch (e: Exception) {
+        body.take(150)
     }
 
     // ── Download FIT ─────────────────────────────────────────────────────────
 
     suspend fun downloadFitFile(activity: MyWhooshActivity): Result<File> {
-        val url = activity.fitFileUrl
-            ?: return Result.failure(Exception("URL file FIT non disponibile per \"${activity.name}\""))
+        // 1) URL del file: diretto, oppure scambiando fileId con un URL S3 temporaneo
+        val url = activity.fitFileUrl ?: activity.fileId?.let { fileId ->
+            presignedUrl(fileId).getOrElse { return Result.failure(it) }
+        } ?: return Result.failure(Exception("File FIT non disponibile per \"${activity.name}\""))
+
         // Il token va solo ai server MyWhoosh, mai a S3 o altri host
         val host = Uri.parse(url).host.orEmpty()
         val token = if (host == "mywhoosh.com" || host.endsWith(".mywhoosh.com")) storage.myWhooshToken else null
@@ -155,6 +137,34 @@ class MyWhooshRepository(private val context: Context) {
             Result.success(fitFile)
         } catch (e: Exception) {
             Result.failure(Exception("Errore download: ${e.message}"))
+        }
+    }
+
+    /** POST download-activity-file {fileId} → {"data": "<URL S3 presigned>"} (valido circa 60 s). */
+    private suspend fun presignedUrl(fileId: String): Result<String> {
+        val token = storage.myWhooshToken ?: return Result.failure(Exception("Non autenticato su MyWhoosh"))
+        return try {
+            val body = JsonObject().apply { addProperty("fileId", fileId) }
+            val response = api.getDownloadUrl(MYWHOOSH_DOWNLOAD_URL, token, storage.myWhooshWhooshId, body)
+            if (response.code() == 401) {
+                storage.clearMyWhoosh()
+                return Result.failure(Exception("Sessione MyWhoosh scaduta: rifai il login MyWhoosh"))
+            }
+            if (!response.isSuccessful) {
+                val err = response.errorBody()?.string()?.let { serverMessage(it) }.orEmpty()
+                return Result.failure(Exception("Link download MyWhoosh: errore ${response.code()} $err".trim()))
+            }
+            val data = (response.body() as? JsonObject)?.get("data")
+            val url = when {
+                data == null || data.isJsonNull -> null
+                data.isJsonPrimitive -> data.asString
+                data.isJsonObject -> data.asJsonObject.get("url")?.takeIf { it.isJsonPrimitive }?.asString
+                else -> null
+            }
+            if (url.isNullOrBlank() || !url.startsWith("http")) Result.failure(Exception("Link download MyWhoosh non ricevuto"))
+            else Result.success(url)
+        } catch (e: Exception) {
+            Result.failure(Exception("Errore di rete: ${e.message}"))
         }
     }
 

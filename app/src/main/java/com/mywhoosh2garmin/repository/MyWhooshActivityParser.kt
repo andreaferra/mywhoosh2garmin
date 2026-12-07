@@ -43,21 +43,35 @@ internal object MyWhooshActivityParser {
         val id = str(o, "id", "_id", "Id", "activityId", "rideId") ?: return null
         return MyWhooshActivity(
             id = id,
-            name = str(o, "name", "title", "RideName", "rideName", "worldName") ?: "Attività MyWhoosh",
-            startTime = epochSeconds(o, "date", "startTime", "createdAt", "StartTime", "start_time") ?: 0L,
-            durationSeconds = num(o, "duration", "Duration", "elapsedTime", "movingTime")?.toInt() ?: 0,
+            name = str(o, "title", "name", "RideName", "rideName", "worldName") ?: "Attività MyWhoosh",
+            startTime = epochSeconds(o, "startDatetime", "date", "startTime", "createdAt", "StartTime", "start_time") ?: 0L,
+            durationSeconds = num(o, "duration", "Duration", "elapsedTime", "movingTime")?.toInt()
+                ?: str(o, "rideDuration")?.let { clockToSeconds(it) } ?: 0,
             distanceMeters = distanceMeters(o),
             avgPowerWatts = num(o, "avgPower", "averagePower", "AvgPower")?.toInt(),
-            avgHeartRate = num(o, "avgHeartRate", "averageHeartRate", "AvgHeartRate")?.toInt(),
-            fitFileUrl = fitUrl(o, whooshId)
+            avgHeartRate = num(o, "avgHeartRate", "averageHeartRate", "AvgHeartRate", "heartrate")?.toInt(),
+            fitFileUrl = fitUrl(o, whooshId),
+            fileId = str(o, "activityFileId", "fileId")
         )
     }
 
     fun fitUrl(o: JsonObject, whooshId: String?): String? {
         str(o, *URL_KEYS.toTypedArray())?.takeIf { it.startsWith("http") }?.let { return it }
+        if (str(o, "activityFileId") != null) return null // download in due passi (getDownloadUrl)
         val fileKey = str(o, *FILE_KEY_KEYS.toTypedArray()) ?: return null
         val userId = str(o, "userId", "UserId", "whooshId") ?: whooshId ?: return null
         return MYWHOOSH_S3_RIDE_URL + userId + "/" + fileKey
+    }
+
+    /** "01:02:03" / "62:03" / "3723" → secondi */
+    fun clockToSeconds(s: String): Int? {
+        val parts = s.trim().split(":").map { it.trim().toDoubleOrNull() ?: return null }
+        return when (parts.size) {
+            1 -> parts[0].toInt()
+            2 -> (parts[0] * 60 + parts[1]).toInt()
+            3 -> (parts[0] * 3600 + parts[1] * 60 + parts[2]).toInt()
+            else -> null
+        }
     }
 
     private fun distanceMeters(o: JsonObject): Double {

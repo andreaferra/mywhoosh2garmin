@@ -9,10 +9,11 @@ import retrofit2.http.*
 
 // Fonti:
 //  - login: documentazione della community (github.com/mywhoosh-community/mywhoosh-api)
-//  - lista attività e download: implementazione di github.com/marcelorodrigo/mywhoosh-to-garmin
+//  - lista attività e download: github.com/Cyclenerd/mywhoosh-export (main.go)
 // API non ufficiali: possono cambiare senza preavviso.
 
 const val MYWHOOSH_ACTIVITIES_URL = "https://service14.mywhoosh.com/v2/rider/profile/activities"
+const val MYWHOOSH_DOWNLOAD_URL = "https://service14.mywhoosh.com/v2/rider/profile/download-activity-file"
 const val MYWHOOSH_S3_RIDE_URL = "https://mywhooshprod.s3.eu-west-1.amazonaws.com/ride/"
 
 // ── Login ────────────────────────────────────────────────────────────────────
@@ -44,11 +45,21 @@ interface MyWhooshApiService {
         @Body request: MyWhooshLoginRequest
     ): Response<MyWhooshLoginResponse>
 
-    /** La forma della risposta non è documentata: viene letta in modo tollerante nel repository. */
+    /** Body {"page": n, "sortDate": "DESC"} → {"data": {"results": [...]}} */
     @POST
     suspend fun getActivities(
         @Url url: String,
         @Header("Authorization") token: String,
+        @Header("User-ID") userId: String?,
+        @Body body: JsonObject
+    ): Response<JsonElement>
+
+    /** Body {"fileId": "..."} → {"data": "<URL S3 presigned, valido ~60 s>"} */
+    @POST
+    suspend fun getDownloadUrl(
+        @Url url: String,
+        @Header("Authorization") token: String,
+        @Header("User-ID") userId: String?,
         @Body body: JsonObject
     ): Response<JsonElement>
 

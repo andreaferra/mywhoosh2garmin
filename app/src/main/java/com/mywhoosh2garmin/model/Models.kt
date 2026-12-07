@@ -14,7 +14,9 @@ data class MyWhooshActivity(
     val distanceMeters: Double,
     val avgPowerWatts: Int?,
     val avgHeartRate: Int?,
-    val fitFileUrl: String?
+    val fitFileUrl: String?,
+    /** ID del file attività: si scambia con un URL S3 temporaneo (download-activity-file). */
+    val fileId: String? = null
 )
 
 data class SyncResult(
