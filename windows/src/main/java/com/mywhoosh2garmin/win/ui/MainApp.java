@@ -273,26 +273,32 @@ public class MainApp extends Application {
             return;
         }
         garminButton.setDisable(true);
-        new GarminLoginWindow(stage,
-                ticket -> worker.submit(() -> {
-                    try {
-                        garmin.exchangeServiceTicket(ticket);
-                        AppLog.info("Collegato a Garmin Connect");
-                        Platform.runLater(this::refreshStatus);
-                    } catch (IOException | RuntimeException ex) {
-                        AppLog.error("Login Garmin: " + ex.getMessage());
-                        Platform.runLater(() -> showError("Login Garmin non riuscito", ex.getMessage()));
-                    } finally {
-                        Platform.runLater(() -> garminButton.setDisable(false));
-                    }
-                }),
-                error -> {
-                    garminButton.setDisable(false);
-                    if (error != null) {
-                        AppLog.error("Login Garmin: " + error);
-                        showError("Login Garmin non riuscito", error);
-                    }
-                }).show();
+
+        // Ticket ricevuto: va scambiato subito (scade in pochi secondi). Thread-agnostico.
+        java.util.function.Consumer<String> onTicket = ticket -> worker.submit(() -> {
+            try {
+                garmin.exchangeServiceTicket(ticket);
+                AppLog.info("Collegato a Garmin Connect");
+                Platform.runLater(this::refreshStatus);
+            } catch (IOException | RuntimeException ex) {
+                AppLog.error("Login Garmin: " + ex.getMessage());
+                Platform.runLater(() -> showError("Login Garmin non riuscito", ex.getMessage()));
+            } finally {
+                Platform.runLater(() -> garminButton.setDisable(false));
+            }
+        });
+        // Errore o finestra chiusa (null): può arrivare dal thread Swing o JavaFX
+        java.util.function.Consumer<String> onFailure = error -> Platform.runLater(() -> {
+            garminButton.setDisable(false);
+            if (error != null) {
+                AppLog.error("Login Garmin: " + error);
+                showError("Login Garmin non riuscito", error);
+            }
+        });
+
+        // Chromium integrato; se non parte, ripiego sulla WebView JavaFX
+        GarminCefLogin.open(onTicket, onFailure,
+                () -> Platform.runLater(() -> new GarminLoginWindow(stage, onTicket, onFailure).show()));
     }
 
     private void syncLatest() {
@@ -364,6 +370,7 @@ public class MainApp extends Application {
         scheduler.shutdown();
         worker.shutdownNow();
         tray.remove();
+        GarminCefLogin.shutdown();
         Platform.exit();
         System.exit(0);
     }

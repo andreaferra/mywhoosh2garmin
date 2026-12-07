@@ -30,7 +30,9 @@ Per sviluppo: `mvn javafx:run`.
 ## Primo utilizzo
 
 1. **MyWhoosh → Accedi…**: email e password. La password non viene salvata, solo il token.
-2. **Garmin Connect → Accedi…**: si apre la pagina di login Garmin; dopo il login la finestra si chiude da sola.
+2. **Garmin Connect → Accedi…**: si apre la pagina di login Garmin in un Chromium integrato; dopo il login la
+   finestra si chiude da sola. **La prima volta** scarica Chromium (~100 MB) in `%APPDATA%\MyWhoosh2Garmin\jcef-bundle`:
+   può volerci qualche minuto. Se Chromium non parte, l'app ripiega sul browser di JavaFX.
 3. **Sincronizza ultima attività** per provare, poi attiva il **controllo automatico**.
 4. Sull'orologio attiva **Physio TrueUp**, così il Training Load arriva anche al dispositivo.
 
@@ -44,15 +46,18 @@ Per ripartire da zero basta chiudere l'app e cancellare la cartella.
 | `FitFileProcessor` (porting Java del Kotlin) | **Testato**: stessi 35 controlli della versione Android (`tools/fit-test`) |
 | `FitDeviceSpoofer` | **Testato**: 66 controlli (`tools/fit-spoof-test`) |
 | Sync, client MyWhoosh e Garmin, salvataggio token, controllo automatico | **Testati** contro un server finto locale: 54 controlli su richieste, header, form, multipart, refresh, 401/409, puntatore (`tools/core-test`) |
-| UI JavaFX (finestra, login Garmin in WebView, dialog) | **Non compilata** in sviluppo: JavaFX non era scaricabile. Aspettati qualche ritocco al primo `mvn package` |
+| UI JavaFX (finestra, dialog, WebView di ripiego) | **Non compilata** in sviluppo: JavaFX non era scaricabile. Aspettati qualche ritocco al primo `mvn package` |
+| Login Garmin in Chromium (`GarminCefLogin`, JCEF) | Controllata solo contro uno schema delle API JCEF scritto a mano: firme reali non verificate |
+| Script che cattura il ticket nella pagina Garmin | **Testato** in Node con fetch/XHR simulati: 12 controlli (`tools/hook-test`) |
 | DPAPI (JNA) | Non eseguita: compilata contro la firma di `Crypt32Util` |
-| Login Garmin nella WebView JavaFX | **Mai provato.** Il motore WebKit di JavaFX è meno recente di Chrome: se la pagina Garmin non si carica o non accetta il login, è il punto da guardare |
+| Login Garmin con un account reale | **Mai provato**, né con Chromium né con JavaFX |
 | API MyWhoosh e Garmin reali | **Non verificate**, come nella versione Android (endpoint non ufficiali) |
 
 ## Architettura
 
 ```
-Launcher ── MainApp (JavaFX) ── finestra, TrayManager (AWT), GarminLoginWindow (WebView), MyWhooshLoginDialog
+Launcher ── MainApp (JavaFX) ── finestra, TrayManager (AWT), MyWhooshLoginDialog
+                 │               login Garmin: GarminCefLogin (Chromium/JCEF, Swing) → ripiego GarminLoginWindow (WebView JavaFX)
                  │
             SyncService ──────── syncLatest() manuale / syncNew() automatica (puntatore in settings.json)
              │        │
@@ -87,4 +92,9 @@ java -cp "target\mywhoosh2garmin.jar;target\test-tools" com.mywhoosh2garmin.win.
 pip install fitdecode
 python tools\fit-test\run_tests.py "target\mywhoosh2garmin.jar;target\test-tools"
 python tools\fit-spoof-test\test_spoof.py "target\mywhoosh2garmin.jar;target\test-tools"
+
+rem script di cattura del ticket (serve Node.js)
+javac -cp target\mywhoosh2garmin.jar -d target\test-tools tools\hook-test\PrintHook.java
+java -cp "target\mywhoosh2garmin.jar;target\test-tools" PrintHook target\hooks
+node tools\hook-test\hook_test.mjs target\hooks mw2g-ticket:
 ```

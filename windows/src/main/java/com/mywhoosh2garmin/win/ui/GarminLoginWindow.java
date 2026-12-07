@@ -2,6 +2,7 @@ package com.mywhoosh2garmin.win.ui;
 
 import com.mywhoosh2garmin.win.core.AppLog;
 import com.mywhoosh2garmin.win.garmin.GarminConstants;
+import com.mywhoosh2garmin.win.garmin.LoginHookScript;
 import com.mywhoosh2garmin.win.garmin.ServiceTickets;
 import javafx.application.Platform;
 import javafx.concurrent.Worker;
@@ -21,54 +22,14 @@ import java.util.Optional;
 import java.util.function.Consumer;
 
 /**
- * Login Garmin in una WebView JavaFX (stesso meccanismo della versione Android).
+ * Login Garmin in una WebView JavaFX: RIPIEGO, usato solo se il browser Chromium (GarminCefLogin)
+ * non si può avviare. Stesso meccanismo della versione Android.
  *
  * Il service ticket è il campo JSON `serviceTicketId` nella RISPOSTA della POST
  * `/mobile/api/login` (o `/mobile/api/mfa/verifyCode`) fatta dalla pagina di login: si inietta uno
  * script che intercetta fetch/XHR e lo passa a Java. Ripiego: un eventuale redirect verso SERVICE_URL.
  */
 public final class GarminLoginWindow {
-
-    /** Intercetta le risposte JSON di login e passa serviceTicketId al ponte Java. */
-    private static final String HOOK_JS = """
-            (function () {
-              if (window.__mw2gHooked) return;
-              window.__mw2gHooked = true;
-              function inspect(url, text) {
-                try {
-                  if (!url) return;
-                  var u = String(url);
-                  if (u.indexOf('/mobile/api/login') === -1 && u.indexOf('/mobile/api/mfa/verifyCode') === -1) return;
-                  var j = JSON.parse(text);
-                  if (j && j.serviceTicketId) { MW2G.onServiceTicket(String(j.serviceTicketId)); }
-                } catch (e) {}
-              }
-              var origFetch = window.fetch;
-              if (origFetch) {
-                window.fetch = function () {
-                  var args = arguments;
-                  var u = (args[0] && args[0].url) ? args[0].url : String(args[0]);
-                  return origFetch.apply(this, args).then(function (resp) {
-                    try { resp.clone().text().then(function (t) { inspect(u, t); }); } catch (e) {}
-                    return resp;
-                  });
-                };
-              }
-              var origOpen = XMLHttpRequest.prototype.open;
-              XMLHttpRequest.prototype.open = function (method, url) {
-                this.__mw2gUrl = url;
-                return origOpen.apply(this, arguments);
-              };
-              var origSend = XMLHttpRequest.prototype.send;
-              XMLHttpRequest.prototype.send = function () {
-                var xhr = this;
-                xhr.addEventListener('load', function () {
-                  try { inspect(xhr.__mw2gUrl, xhr.responseText); } catch (e) {}
-                });
-                return origSend.apply(this, arguments);
-              };
-            })();
-            """;
 
     private final Stage stage;
     private final WebEngine engine;
@@ -135,7 +96,7 @@ public final class GarminLoginWindow {
         try {
             JSObject window = (JSObject) engine.executeScript("window");
             window.setMember("MW2G", bridge);
-            engine.executeScript(HOOK_JS);
+            engine.executeScript(LoginHookScript.forJavaFx());
         } catch (RuntimeException e) {
             AppLog.warn("Login Garmin: impossibile preparare la pagina (" + e.getMessage() + ")");
         }

@@ -30,6 +30,13 @@
             <version>${javafx.version}</version>
         </dependency>
 
+        <!-- Login Garmin in Chromium integrato (JCEF). Chromium (~100 MB) si scarica al primo login -->
+        <dependency>
+            <groupId>me.friwi</groupId>
+            <artifactId>jcefmaven</artifactId>
+            <version>146.0.10</version>
+        </dependency>
+
         <!-- JSON per le API MyWhoosh / Garmin -->
         <dependency>
             <groupId>com.google.code.gson</groupId>
