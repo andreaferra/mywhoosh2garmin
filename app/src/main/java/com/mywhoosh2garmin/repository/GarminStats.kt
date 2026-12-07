@@ -236,7 +236,7 @@ class GarminStatsRepository(context: Context) {
                 else -> Result.success(result)
             }
         } catch (e: Exception) {
-            Result.failure(Exception("Errore di rete: ${e.message}"))
+            Result.failure(Exception("Errore di rete: ${e.message ?: e.javaClass.simpleName}"))
         }
     }
 

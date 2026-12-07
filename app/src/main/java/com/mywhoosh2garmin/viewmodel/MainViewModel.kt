@@ -16,7 +16,9 @@ import com.mywhoosh2garmin.worker.SyncWorker
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -253,13 +255,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun runSync(activity: MyWhooshActivity): UiState<SyncResult> {
         val download = myWhooshRepo.downloadFitFile(activity)
         val rawFit = download.getOrNull()
-            ?: return UiState.Error("Download fallito: ${download.exceptionOrNull()?.message}")
+            ?: return UiState.Error("Download fallito: ${download.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }}")
 
-        val processed = fitProcessor().process(rawFit, getApplication<Application>().cacheDir)
+        val processed = withContext(Dispatchers.IO) {
+            fitProcessor().process(rawFit, getApplication<Application>().cacheDir)
+        }
         val fix = processed.getOrNull()
         if (fix == null) {
             rawFit.delete()
-            return UiState.Error("Elaborazione FIT fallita: ${processed.exceptionOrNull()?.message}")
+            return UiState.Error("Elaborazione FIT fallita: ${processed.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }}")
         }
 
         val upload = garminRepo.uploadFitFile(fix.outputFile)

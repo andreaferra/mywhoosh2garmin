@@ -50,7 +50,7 @@ class GarminRepository(private val context: Context) {
                 lastError = "Scambio ticket fallito (${response.code()}): $err"
                 if (response.code() !in 400..499) break // errore server/rete: inutile cambiare client ID
             } catch (e: Exception) {
-                return Result.failure(Exception("Errore scambio ticket: ${e.message}"))
+                return Result.failure(Exception("Errore scambio ticket: ${e.message ?: e.javaClass.simpleName}"))
             }
         }
         return Result.failure(Exception(lastError))
@@ -94,7 +94,7 @@ class GarminRepository(private val context: Context) {
                 else -> Result.failure(Exception("Refresh fallito (${response.code()}), riprovo più tardi"))
             }
         } catch (e: Exception) {
-            Result.failure(Exception("Errore refresh token: ${e.message}"))
+            Result.failure(Exception("Errore refresh token: ${e.message ?: e.javaClass.simpleName}"))
         }
     }
 
@@ -138,7 +138,7 @@ class GarminRepository(private val context: Context) {
                 }
             }
         } catch (e: Exception) {
-            Result.failure(Exception("Errore upload: ${e.message}"))
+            Result.failure(Exception("Errore upload: ${e.message ?: e.javaClass.simpleName}"))
         }
     }
 

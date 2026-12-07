@@ -84,7 +84,7 @@ class FitFileProcessor(
                 )
             )
         } catch (e: Exception) {
-            Result.failure(Exception("Errore elaborazione FIT: ${e.message}"))
+            Result.failure(Exception("Errore elaborazione FIT: ${e.message ?: e.javaClass.simpleName}"))
         }
     }
 }

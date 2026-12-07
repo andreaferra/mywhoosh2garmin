@@ -2,6 +2,9 @@ package com.mywhoosh2garmin.repository
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.google.gson.JsonObject
 import com.mywhoosh2garmin.model.MyWhooshActivity
 import com.mywhoosh2garmin.network.MYWHOOSH_ACTIVITIES_URL
@@ -43,7 +46,7 @@ class MyWhooshRepository(private val context: Context) {
                 }
             }
         } catch (e: Exception) {
-            Result.failure(Exception("Errore di rete: ${e.message}"))
+            Result.failure(Exception("Errore di rete: ${e.message ?: e.javaClass.simpleName}"))
         }
     }
 
@@ -94,7 +97,7 @@ class MyWhooshRepository(private val context: Context) {
                 if (items.minOf { it.startTime } in 1 until fromEpochSec) break          // arrivati prima del periodo
             }
         } catch (e: Exception) {
-            if (all.isEmpty()) return Result.failure(Exception("Errore di rete: ${e.message}"))
+            if (all.isEmpty()) return Result.failure(Exception("Errore di rete: ${e.message ?: e.javaClass.simpleName}"))
         }
         return Result.success(all.values.sortedByDescending { it.startTime })
     }
@@ -118,12 +121,13 @@ class MyWhooshRepository(private val context: Context) {
         val host = Uri.parse(url).host.orEmpty()
         val token = if (host == "mywhoosh.com" || host.endsWith(".mywhoosh.com")) storage.myWhooshToken else null
 
-        return try {
+        // Su un thread di I/O: con @Streaming il corpo si legge qui, e Android vieta la rete sul main thread
+        return withContext(Dispatchers.IO) { try {
             val response = api.downloadFitFile(url, token)
             if (!response.isSuccessful) {
-                return Result.failure(Exception("Download FIT fallito: ${response.code()}"))
+                return@withContext Result.failure(Exception("Download FIT fallito: HTTP ${response.code()}"))
             }
-            val body = response.body() ?: return Result.failure(Exception("File FIT vuoto"))
+            val body = response.body() ?: return@withContext Result.failure(Exception("File FIT vuoto"))
 
             val fitFile = File(context.cacheDir, "mywhoosh_${activity.id.replace(Regex("[^A-Za-z0-9._-]"), "_")}.fit")
             fitFile.outputStream().use { out -> body.byteStream().use { it.copyTo(out) } }
@@ -132,12 +136,13 @@ class MyWhooshRepository(private val context: Context) {
             val head = fitFile.inputStream().use { input -> ByteArray(12).also { input.read(it) } }
             if (String(head, 8, 4, Charsets.US_ASCII) != ".FIT") {
                 fitFile.delete()
-                return Result.failure(Exception("Il file scaricato non è un FIT valido"))
+                return@withContext Result.failure(Exception("Il file scaricato non è un FIT valido"))
             }
             Result.success(fitFile)
         } catch (e: Exception) {
-            Result.failure(Exception("Errore download: ${e.message}"))
-        }
+            Log.e("MyWhooshRepository", "Download FIT", e)
+            Result.failure(Exception("Errore download: ${e.message ?: e.javaClass.simpleName}", e))
+        } }
     }
 
     /** POST download-activity-file {fileId} → {"data": "<URL S3 presigned>"} (valido circa 60 s). */
@@ -164,7 +169,7 @@ class MyWhooshRepository(private val context: Context) {
             if (url.isNullOrBlank() || !url.startsWith("http")) Result.failure(Exception("Link download MyWhoosh non ricevuto"))
             else Result.success(url)
         } catch (e: Exception) {
-            Result.failure(Exception("Errore di rete: ${e.message}"))
+            Result.failure(Exception("Errore di rete: ${e.message ?: e.javaClass.simpleName}"))
         }
     }
 
