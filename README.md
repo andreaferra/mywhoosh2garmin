@@ -2,6 +2,11 @@
 
 Scarica le attività da MyWhoosh e le carica su Garmin Connect, a mano o ogni N ore in background.
 
+## Versione Windows
+
+In `windows/` c'è la versione desktop (Java 21, JavaFX, Maven) con la stessa logica, icona nell'area
+di notifica e controllo automatico. Istruzioni in [`windows/README.md`](windows/README.md).
+
 ## Aprire il progetto
 
 1. Android Studio Ladybug (2024.2) o successivo, JDK 17
