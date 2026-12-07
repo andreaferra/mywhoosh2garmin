@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Tema di sistema: non richiede la dipendenza AppCompat. La UI è tutta Compose. -->
+    <style name="Theme.MyWhoosh2Garmin" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

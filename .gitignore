@@ -1,9 +1,9 @@
-# Android / Gradle
 .gradle/
 build/
 local.properties
-*.iml
 .idea/
+*.iml
+.DS_Store
 captures/
 .externalNativeBuild/
 .cxx/
@@ -11,9 +11,6 @@ captures/
 *.aab
 *.keystore
 *.jks
-# Java / Python
 *.class
 __pycache__/
-# OS
-.DS_Store
 Thumbs.db
