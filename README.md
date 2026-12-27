@@ -83,6 +83,17 @@ WorkManager, intervallo predefinito 6 ore (minimo di sistema per i lavori period
 l'esecuzione con Doze/risparmio energetico. Il puntatore all'ultima attività è dell'ID MyWhoosh e lo aggiorna solo il Worker;
 la sincronizzazione manuale non lo sposta (eventuali duplicati li scarta Garmin con HTTP 409).
 
+### Sincronizzazione chiesta da un'altra app
+
+Altre app (es. [Hybrid Coach](https://github.com/andreaferra/hybrid-coach)) possono avviare subito la stessa
+sincronizzazione del Worker con l'azione `com.mywhoosh2garmin.action.SYNC_NOW` (`ui/SyncRequestActivity`, senza schermata):
+
+```kotlin
+startActivity(Intent("com.mywhoosh2garmin.action.SYNC_NOW").setPackage("com.mywhoosh2garmin"))
+```
+
+Se manca il login a MyWhoosh o Garmin si apre l'app. L'esito arriva con la solita notifica del Worker.
+
 ## Limiti noti
 
 - Senza `FitDeviceSpoofer` le attività **non contribuiscono** a Training Load/Status su Garmin (vedi sopra);

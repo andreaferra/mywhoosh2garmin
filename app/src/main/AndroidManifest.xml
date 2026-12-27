@@ -43,6 +43,19 @@
             </intent-filter>
         </activity>
 
+        <!-- Sincronizzazione chiesta da un'altra app (Hybrid Coach): azione SYNC_NOW, nessuna schermata -->
+        <activity
+            android:name=".ui.SyncRequestActivity"
+            android:exported="true"
+            android:noHistory="true"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="com.mywhoosh2garmin.action.SYNC_NOW" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
     </application>
 
 </manifest>
